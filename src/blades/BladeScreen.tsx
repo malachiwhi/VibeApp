@@ -1,8 +1,9 @@
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useRef, useState } from 'react';
 import { PanResponder, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
-import { bladeIndexAtX, layoutBlades, travelPerBlade, type BladeFrame } from './bladeLayout';
-import { bladeColors, creviceWidth, outlineWidth, sideFaceWidth, snapDurationMs } from './bladeMetrics';
+import Svg, { Defs, LinearGradient, Path, Stop } from 'react-native-svg';
+import { bladeIndexAt, layoutBlades, travelPerBlade, type BladeFrame } from './bladeLayout';
+import { bladeColors, snapDurationMs } from './bladeMetrics';
 import { bladeNames } from './blades';
 import {
   bladeOrder,
@@ -17,14 +18,16 @@ import {
 const flickVelocity = 0.5;
 
 export function BladeScreen() {
-  const { width: screenWidth } = useWindowDimensions();
+  const { width: screenWidth, height: screenHeight } = useWindowDimensions();
   const screenWidthRef = useRef(screenWidth);
+  const screenHeightRef = useRef(screenHeight);
   const openBladeRef = useRef(restingStack(bladeNames));
   const dragStartRef = useRef(openBladeRef.current);
   const frameRef = useRef(0);
   const [openBlade, setOpenBlade] = useState(openBladeRef.current);
 
   screenWidthRef.current = screenWidth;
+  screenHeightRef.current = screenHeight;
 
   useEffect(() => {
     return () => cancelAnimationFrame(frameRef.current);
@@ -74,7 +77,13 @@ export function BladeScreen() {
       },
       onPanResponderRelease: (event, gesture) => {
         if (Math.abs(gesture.dx) < 8) {
-          const touchedIndex = bladeIndexAtX(event.nativeEvent.locationX, screenWidthRef.current, openBladeRef.current);
+          const touchedIndex = bladeIndexAt(
+            event.nativeEvent.locationX,
+            event.nativeEvent.locationY,
+            screenWidthRef.current,
+            screenHeightRef.current,
+            openBladeRef.current,
+          );
           animateTo(positionAt(bladeNames, touchedIndex));
           return;
         }
@@ -87,40 +96,42 @@ export function BladeScreen() {
     }),
   ).current;
 
-  const frames = layoutBlades(screenWidth, openBlade);
+  const frames = layoutBlades(screenWidth, screenHeight, openBlade);
+  const openFrame = frames.find((frame) => frame.isOpen);
 
   return (
     <View style={styles.screen} {...panResponder.panHandlers}>
       <StatusBar style="dark" />
-      {frames.map((frame, index) => (
-        <View key={frame.name} style={styles.slot}>
-          <BladePlate frame={frame} />
-          {index < frames.length - 1 ? <View style={styles.crevice} /> : null}
-        </View>
-      ))}
+      <Svg width={screenWidth} height={screenHeight}>
+        <Defs>
+          <LinearGradient id="silverCrescent" x1="0" y1="0" x2="1" y2="0">
+            <Stop offset="0" stopColor={bladeColors.silverDeep} />
+            <Stop offset="0.42" stopColor={bladeColors.silverLight} />
+            <Stop offset="1" stopColor={bladeColors.silver} />
+          </LinearGradient>
+        </Defs>
+        {frames.map((frame) => (
+          <Path
+            key={frame.name}
+            d={frame.path}
+            fill={frame.isOpen ? bladeColors.sheet : 'url(#silverCrescent)'}
+            stroke={frame.isOpen ? 'none' : bladeColors.screen}
+            strokeWidth={frame.isOpen ? 0 : 3}
+          />
+        ))}
+      </Svg>
+      {openFrame ? <OpenLabel frame={openFrame} /> : null}
     </View>
   );
 }
 
-function BladePlate({ frame }: { frame: BladeFrame }) {
-  const faceColor = frame.isOpen ? bladeColors.openFace : bladeColors.spineFace;
-  const edgeColor = frame.isOpen ? bladeColors.openEdge : bladeColors.spineEdge;
+function OpenLabel({ frame }: { frame: BladeFrame }) {
+  const indexLabel = String(frame.index + 1).padStart(2, '0');
 
   return (
-    <View style={[styles.plate, { width: frame.width, backgroundColor: faceColor }]}>
-      {frame.isOpen ? <OpenLabel name={frame.name} index={frame.index} /> : <SpineLabel name={frame.name} />}
-      <View style={[styles.sideFace, { backgroundColor: edgeColor }]} />
-    </View>
-  );
-}
-
-function OpenLabel({ name, index }: { name: string; index: number }) {
-  const indexLabel = String(index + 1).padStart(2, '0');
-
-  return (
-    <View style={styles.openLabel}>
+    <View pointerEvents="none" style={[styles.openLabel, { left: frame.labelX - 80 }]}>
       <Text selectable={false} style={styles.openName}>
-        {name}
+        {frame.name}
       </Text>
       <Text selectable={false} style={styles.openIndex}>
         {indexLabel}
@@ -129,51 +140,19 @@ function OpenLabel({ name, index }: { name: string; index: number }) {
   );
 }
 
-function SpineLabel({ name }: { name: string }) {
-  return (
-    <View style={styles.spineLabel}>
-      {Array.from(name).map((letter, index) => (
-        <Text key={`${name}-${index}`} selectable={false} style={styles.spineLetter}>
-          {letter}
-        </Text>
-      ))}
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
-    flexDirection: 'row',
     backgroundColor: bladeColors.screen,
     userSelect: 'none',
   },
-  slot: {
-    flexDirection: 'row',
-    height: '100%',
-  },
-  crevice: {
-    width: creviceWidth,
-    backgroundColor: bladeColors.screen,
-  },
-  plate: {
-    height: '100%',
-    borderWidth: outlineWidth,
-    borderColor: bladeColors.outline,
-    overflow: 'hidden',
-  },
-  sideFace: {
-    position: 'absolute',
-    top: outlineWidth,
-    right: outlineWidth,
-    bottom: outlineWidth,
-    width: sideFaceWidth,
-  },
   openLabel: {
-    flex: 1,
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    width: 160,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingRight: sideFaceWidth,
   },
   openName: {
     color: bladeColors.label,
@@ -186,19 +165,6 @@ const styles = StyleSheet.create({
     color: bladeColors.index,
     fontSize: 13,
     letterSpacing: 2,
-    userSelect: 'none',
-  },
-  spineLabel: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingRight: sideFaceWidth,
-  },
-  spineLetter: {
-    color: bladeColors.label,
-    fontSize: 12,
-    fontWeight: '600',
-    lineHeight: 15,
     userSelect: 'none',
   },
 });
