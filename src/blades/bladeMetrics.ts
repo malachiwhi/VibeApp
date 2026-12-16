@@ -1,17 +1,13 @@
-export const spineWidth = 36;
-export const openLabelMinWidth = 168;
-export const creviceWidth = 6;
-export const sideFaceWidth = 6;
-export const outlineWidth = 3;
+export const crescentBelly = 28;
+export const crescentBow = 28;
 export const snapDurationMs = 200;
 
 export const bladeColors = {
-  screen: '#121418',
-  outline: '#1C1E22',
-  spineFace: '#D5D8DE',
-  spineEdge: '#9AA0A8',
-  openFace: '#F2F4F7',
-  openEdge: '#C8CDD4',
+  screen: '#14161A',
+  sheet: '#F2F4F7',
+  silverLight: '#F3F5F8',
+  silver: '#B4BCC6',
+  silverDeep: '#5C6570',
   label: '#1C1E22',
   index: '#5C6370',
 };

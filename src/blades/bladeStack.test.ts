@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { creviceWidth, spineWidth } from './bladeMetrics.ts';
-import { bladeIndexAtX, layoutBlades, openBladeWidth } from './bladeLayout.ts';
+import { crescentBelly, crescentBow } from './bladeMetrics.ts';
+import { bladeIndexAt, crescentThickness, layoutBlades, rowAt } from './bladeLayout.ts';
 import {
   bladeOrder,
   createBladeStack,
@@ -65,27 +65,53 @@ test('a flick pushes or pops one blade and a slow release stays on top', () => {
   assert.equal(settleStack(positionAt(names, 1.2), 0.1, 0.5).stack.top, 'Media');
 });
 
-test('the row fills the screen and only the top blade is wide', () => {
-  const openWidth = openBladeWidth(screenWidth, names.length);
-  const frames = layoutBlades(screenWidth, positionAt(names, 1));
-  const plates = frames.reduce((sum, frame) => sum + frame.width, 0);
+test('a crescent is a full moon sliver at the waist and a point at the tips', () => {
+  const screenHeight = 800;
+  const waist = crescentThickness(0, screenHeight);
+  const tip = crescentThickness(screenHeight / 2, screenHeight);
 
-  assert.equal(plates + (names.length - 1) * creviceWidth, screenWidth);
-  assert.equal(frames[1]?.width, openWidth);
-  assert.equal(frames[0]?.width, spineWidth);
-  assert.equal(frames[1]?.name, 'Media');
-  assert.equal(frames[1]?.isOpen, true);
-  assert.equal(frames[0]?.isOpen, false);
+  assert.ok(Math.abs(waist - crescentBelly) < 0.05);
+  assert.ok(tip < 0.05);
 });
 
-test('a drag between two blades keeps a constant row width', () => {
-  const halfway = layoutBlades(screenWidth, positionAt(names, 0.35));
-  const plates = halfway.reduce((sum, frame) => sum + frame.width, 0);
-  assert.equal(plates + (names.length - 1) * creviceWidth, screenWidth);
+test('the open sheet keeps the middle and the crescents take the seams', () => {
+  const screenHeight = 800;
+  const open = [1, 0, 0, 0];
+  const waist = rowAt(0, screenHeight, screenWidth, open);
+  const tip = rowAt(screenHeight / 2, screenHeight, screenWidth, open);
+  const waistSum = waist.leading + waist.widths.reduce((sum, width) => sum + width, 0);
+
+  assert.ok(Math.abs((waist.widths[0] ?? 0) - (screenWidth - 3 * crescentBelly - crescentBow)) < 0.05);
+  assert.ok(Math.abs((waist.widths[1] ?? 0) - crescentBelly) < 0.05);
+  assert.ok(Math.abs(waistSum - (screenWidth - crescentBow)) < 0.05);
+  assert.ok(Math.abs((tip.widths[0] ?? 0) - screenWidth) < 0.05);
+  assert.ok((tip.widths[3] ?? 1) < 0.05);
 });
 
-test('a tap on a spine resolves to that blade', () => {
-  assert.equal(bladeIndexAtX(10, screenWidth, positionAt(names, 2)), 0);
-  assert.equal(bladeIndexAtX(screenWidth - 8, screenWidth, restingStack(names)), 3);
-  assert.equal(bladeIndexAtX(screenWidth / 2, screenWidth, restingStack(names)), 0);
+test('a drag between two blades still fills the width', () => {
+  const halfway = [0.65, 0.35, 0, 0];
+  const row = rowAt(40, 800, screenWidth, halfway);
+  const sum = row.leading + row.widths.reduce((total, width) => total + width, 0);
+  assert.ok(sum <= screenWidth + 0.05);
+  assert.ok(sum > screenWidth - crescentBow - 0.05);
+});
+
+test('a tap on a crescent resolves to that blade', () => {
+  const screenHeight = 800;
+  const filesOpen = positionAt(names, 2);
+  const playOpen = restingStack(names);
+
+  assert.equal(bladeIndexAt(4, screenHeight / 2, screenWidth, screenHeight, filesOpen), 0);
+  assert.equal(bladeIndexAt(screenWidth - 4, screenHeight / 2, screenWidth, screenHeight, playOpen), 3);
+  assert.equal(bladeIndexAt(screenWidth / 2, screenHeight / 2, screenWidth, screenHeight, playOpen), 0);
+});
+
+test('the drawn seam is a curve, not a rectangle', () => {
+  const frames = layoutBlades(screenWidth, 800, restingStack(names));
+  const media = frames[1]?.path ?? '';
+  const moves = media.split('L ').slice(1, 4);
+  const xs = moves.map((move) => Number(move.trim().split(' ')[0]));
+
+  assert.ok(xs.length >= 2);
+  assert.notEqual(xs[0], xs[1]);
 });
