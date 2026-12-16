@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Launch settings for the personal finance app.
+  production, testing, and staging each list the features that may run.
+  A row runs only when launched is yes, date is today or earlier (YYYY-MM-DD),
+  and method names a feature the server can call.
+  Feature behavior is not defined yet. Add a launch row when a feature has a method name.
+-->
+<launchSettings>
+  <environment name="production">
+    <launch>
+      <date></date>
+      <launched>no</launched>
+      <method></method>
+    </launch>
+  </environment>
+  <environment name="testing">
+    <launch>
+      <date></date>
+      <launched>no</launched>
+      <method></method>
+    </launch>
+  </environment>
+  <environment name="staging">
+    <launch>
+      <date></date>
+      <launched>no</launched>
+      <method></method>
+    </launch>
+  </environment>
+</launchSettings>
