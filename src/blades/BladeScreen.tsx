@@ -1,27 +1,28 @@
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useRef, useState } from 'react';
 import { PanResponder, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
-import {
-  bladeIndexAtX,
-  clampProgress,
-  layoutBlades,
-  settleIndex,
-  travelPerBlade,
-  type BladeFrame,
-} from './bladeLayout';
+import { bladeIndexAtX, layoutBlades, travelPerBlade, type BladeFrame } from './bladeLayout';
 import { bladeColors, creviceWidth, outlineWidth, sideFaceWidth, snapDurationMs } from './bladeMetrics';
 import { bladeNames } from './blades';
+import {
+  bladeOrder,
+  positionAt,
+  progressOf,
+  restingStack,
+  settleStack,
+  slideBy,
+  type OpenBlade,
+} from './bladeStack';
 
 const flickVelocity = 0.5;
 
 export function BladeScreen() {
   const { width: screenWidth } = useWindowDimensions();
-  const bladeCount = bladeNames.length;
   const screenWidthRef = useRef(screenWidth);
-  const progressRef = useRef(0);
-  const dragStartRef = useRef(0);
+  const openBladeRef = useRef(restingStack(bladeNames));
+  const dragStartRef = useRef(openBladeRef.current);
   const frameRef = useRef(0);
-  const [progress, setProgress] = useState(0);
+  const [openBlade, setOpenBlade] = useState(openBladeRef.current);
 
   screenWidthRef.current = screenWidth;
 
@@ -29,25 +30,27 @@ export function BladeScreen() {
     return () => cancelAnimationFrame(frameRef.current);
   }, []);
 
-  function showProgress(nextProgress: number) {
-    const settled = clampProgress(nextProgress, bladeCount);
-    progressRef.current = settled;
-    setProgress(settled);
+  function showOpenBlade(next: OpenBlade) {
+    openBladeRef.current = next;
+    setOpenBlade(next);
   }
 
-  function animateTo(targetIndex: number) {
+  function animateTo(target: OpenBlade) {
     cancelAnimationFrame(frameRef.current);
-    const startProgress = progressRef.current;
-    const targetProgress = clampProgress(targetIndex, bladeCount);
+    const names = bladeOrder(openBladeRef.current.stack);
+    const start = progressOf(openBladeRef.current);
+    const end = progressOf(target);
     const startedAt = Date.now();
 
     function step() {
       const amount = Math.min(1, (Date.now() - startedAt) / snapDurationMs);
       const eased = 1 - (1 - amount) * (1 - amount);
-      showProgress(startProgress + (targetProgress - startProgress) * eased);
       if (amount < 1) {
+        showOpenBlade(positionAt(names, start + (end - start) * eased));
         frameRef.current = requestAnimationFrame(step);
+        return;
       }
+      showOpenBlade(target);
     }
 
     frameRef.current = requestAnimationFrame(step);
@@ -60,43 +63,38 @@ export function BladeScreen() {
       onPanResponderTerminationRequest: () => false,
       onPanResponderGrant: () => {
         cancelAnimationFrame(frameRef.current);
-        dragStartRef.current = progressRef.current;
+        dragStartRef.current = openBladeRef.current;
       },
       onPanResponderMove: (_, gesture) => {
         if (Math.abs(gesture.dx) < 8) {
           return;
         }
-        const distance = Math.max(1, travelPerBlade(screenWidthRef.current, bladeCount));
-        showProgress(dragStartRef.current - gesture.dx / distance);
+        const distance = Math.max(1, travelPerBlade(screenWidthRef.current, bladeNames.length));
+        showOpenBlade(slideBy(dragStartRef.current, -gesture.dx / distance));
       },
       onPanResponderRelease: (event, gesture) => {
         if (Math.abs(gesture.dx) < 8) {
-          const touchedIndex = bladeIndexAtX(
-            event.nativeEvent.locationX,
-            screenWidthRef.current,
-            progressRef.current,
-            bladeCount,
-          );
-          animateTo(touchedIndex);
+          const touchedIndex = bladeIndexAtX(event.nativeEvent.locationX, screenWidthRef.current, openBladeRef.current);
+          animateTo(positionAt(bladeNames, touchedIndex));
           return;
         }
 
-        animateTo(settleIndex(progressRef.current, gesture.vx, flickVelocity));
+        animateTo(settleStack(openBladeRef.current, gesture.vx, flickVelocity));
       },
       onPanResponderTerminate: () => {
-        animateTo(settleIndex(progressRef.current, 0, flickVelocity));
+        animateTo(settleStack(openBladeRef.current, 0, flickVelocity));
       },
     }),
   ).current;
 
-  const frames = layoutBlades(screenWidth, progress, bladeCount);
+  const frames = layoutBlades(screenWidth, openBlade);
 
   return (
     <View style={styles.screen} {...panResponder.panHandlers}>
       <StatusBar style="dark" />
       {frames.map((frame, index) => (
-        <View key={bladeNames[index]} style={styles.slot}>
-          <BladePlate frame={frame} name={bladeNames[index] ?? ''} />
+        <View key={frame.name} style={styles.slot}>
+          <BladePlate frame={frame} />
           {index < frames.length - 1 ? <View style={styles.crevice} /> : null}
         </View>
       ))}
@@ -104,13 +102,13 @@ export function BladeScreen() {
   );
 }
 
-function BladePlate({ frame, name }: { frame: BladeFrame; name: string }) {
+function BladePlate({ frame }: { frame: BladeFrame }) {
   const faceColor = frame.isOpen ? bladeColors.openFace : bladeColors.spineFace;
   const edgeColor = frame.isOpen ? bladeColors.openEdge : bladeColors.spineEdge;
 
   return (
     <View style={[styles.plate, { width: frame.width, backgroundColor: faceColor }]}>
-      {frame.isOpen ? <OpenLabel name={name} index={frame.index} /> : <SpineLabel name={name} />}
+      {frame.isOpen ? <OpenLabel name={frame.name} index={frame.index} /> : <SpineLabel name={frame.name} />}
       <View style={[styles.sideFace, { backgroundColor: edgeColor }]} />
     </View>
   );
@@ -121,8 +119,12 @@ function OpenLabel({ name, index }: { name: string; index: number }) {
 
   return (
     <View style={styles.openLabel}>
-      <Text selectable={false} style={styles.openName}>{name}</Text>
-      <Text selectable={false} style={styles.openIndex}>{indexLabel}</Text>
+      <Text selectable={false} style={styles.openName}>
+        {name}
+      </Text>
+      <Text selectable={false} style={styles.openIndex}>
+        {indexLabel}
+      </Text>
     </View>
   );
 }
